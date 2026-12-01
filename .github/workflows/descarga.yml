@@ -3,7 +3,11 @@ name: Descargar clima histórico (ERA5 - DestinE)
 on:
   workflow_dispatch:
   schedule:
-    - cron: "17 5 3 * *"   # día 3 de cada mes, para añadir el mes anterior
+    - cron: "10 * * * *"   # cada hora: añade las horas nuevas que haya publicado ERA5
+
+concurrency:
+  group: descarga
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -19,7 +23,7 @@ jobs:
           python-version: "3.12"
       - name: Instalar librerías
         run: pip install xarray zarr fsspec aiohttp dask pandas
-      - name: Descargar y resumir por día
+      - name: Descargar horas nuevas
         env:
           EDH_TOKEN: ${{ secrets.EDH_TOKEN }}
         run: python scripts/descargar_era5.py
@@ -29,4 +33,5 @@ jobs:
           git config user.email "github-actions@users.noreply.github.com"
           git add data
           git diff --cached --quiet || git commit -m "Datos ERA5 $(date +%Y-%m-%d)"
+          git pull --rebase -q || true
           git push
