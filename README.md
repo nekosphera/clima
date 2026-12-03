@@ -12,4 +12,9 @@ provincia española, a partir del reanálisis ERA5 del Earth Data Hub de Destina
 - **A mano:** Workspace → Create → Git folder → pegar la URL de este repo → abrir `databricks_lectura.py` → Run all.
   Se crea una tabla por provincia en `workspace.clima`, con `fecha_hora_utc` como clave principal.
 - **Programado:** `databricks jobs create --json @job_clima.json` crea un job que cada hora (minuto 40)
-  lee el repo de GitHub y añade a las tablas solo las horas nuevas.
+  lee el repo de GitHub, añade a las tablas solo las horas nuevas y, si hay datos nuevos, reentrena el modelo.
+
+## Reentrenamiento automático (`entrenar_modelo.py`)
+Predice la temperatura de Málaga dentro de 24 horas a partir de varias provincias andaluzas y Madrid.
+Si hay datos nuevos, entrena un candidato, lo compara con el modelo en producción (alias `champion`)
+sobre los últimos 30 días y solo lo promociona si mejora. Modelo registrado en `workspace.clima.temp_malaga_24h`.

@@ -1,5 +1,5 @@
 {
-  "name": "clima - carga horaria ERA5",
+  "name": "clima - carga horaria y reentrenamiento",
   "git_source": {
     "git_url": "https://github.com/nekosphera/clima",
     "git_provider": "gitHub",
@@ -11,6 +11,22 @@
       "notebook_task": {
         "notebook_path": "databricks_lectura",
         "source": "GIT"
+      }
+    },
+    {
+      "task_key": "reentrenar_modelo",
+      "depends_on": [
+        {
+          "task_key": "cargar_clima"
+        }
+      ],
+      "notebook_task": {
+        "notebook_path": "entrenar_modelo",
+        "source": "GIT",
+        "base_parameters": {
+          "forzar": "no",
+          "mejora_minima_pct": "0"
+        }
       }
     }
   ],
