@@ -28,7 +28,10 @@ def main(session, repo: str = None) -> str:
     stage = f"@{esquema}.STG_CLIMA"
     origen = f"@{repo}/branches/main/data"
 
-    session.sql(f"ALTER GIT REPOSITORY {repo} FETCH").collect()          # equivalente al "Pull"
+    try:
+        session.sql(f"ALTER GIT REPOSITORY {repo} FETCH").collect()      # equivalente al "Pull"
+    except Exception as e:
+        print("Aviso: no se pudo hacer FETCH del repositorio:", e)
     session.sql(f"CREATE SCHEMA IF NOT EXISTS {esquema}").collect()
     session.sql(f"CREATE STAGE IF NOT EXISTS {esquema}.STG_CLIMA").collect()
     session.sql(f"""CREATE FILE FORMAT IF NOT EXISTS {esquema}.FF_CSV
@@ -40,6 +43,9 @@ def main(session, repo: str = None) -> str:
         m = re.search(r"data/([^/]+)/(\d{4})\.csv$", str(_fila(r)["name"]))
         if m:
             ficheros.setdefault(m.group(1), []).append(int(m.group(2)))
+
+    if not ficheros:
+        raise ValueError(f"No encuentro CSV en {origen}/ (¿se ha hecho Fetch del repositorio?)")
 
     resumen = []
     for provincia in sorted(ficheros):
