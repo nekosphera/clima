@@ -1,26 +1,49 @@
 # Carga incremental del clima horario por provincia en Snowflake (versión Snowpark de databricks_lectura.py)
-# Crea en el esquema CLIMA una tabla por provincia con FECHA_HORA_UTC como clave principal.
+# Crea el esquema CLIMA (en la misma base de datos que el GIT REPOSITORY) con una tabla por provincia.
 # La primera vez carga todo (desde 2000); después solo añade las horas nuevas (MERGE).
+# Se puede usar como procedimiento (CALL CARGAR_CLIMA('CLIMA_REPO')) o ejecutar snowflake/cargar_clima.py en un Workspace.
 import re
 
-def main(session, repo: str) -> str:
+
+def _fila(r):
+    return {k.lower().strip('"'): v for k, v in r.as_dict().items()}
+
+
+def buscar_repo(session):
+    """Devuelve el nombre completo del GIT REPOSITORY que apunta a github.com/nekosphera/clima."""
+    for r in session.sql("SHOW GIT REPOSITORIES IN ACCOUNT").collect():
+        f = _fila(r)
+        if "nekosphera/clima" in str(f.get("origin", "")).lower():
+            return f'{f["database_name"]}.{f["schema_name"]}.{f["name"]}'
+    raise ValueError("No encuentro ningún GIT REPOSITORY de https://github.com/nekosphera/clima")
+
+
+def main(session, repo: str = None) -> str:
+    if not repo:
+        repo = buscar_repo(session)
+    if repo.count(".") == 0:                                   # nombre corto: usar la base de datos actual
+        repo = f"{session.get_current_database()}.{session.get_current_schema()}.{repo}"
+    bd = repo.split(".")[0]
+    esquema = f"{bd}.CLIMA"
+    stage = f"@{esquema}.STG_CLIMA"
     origen = f"@{repo}/branches/main/data"
+
     session.sql(f"ALTER GIT REPOSITORY {repo} FETCH").collect()          # equivalente al "Pull"
-    session.sql("CREATE SCHEMA IF NOT EXISTS CLIMA").collect()
-    session.sql("CREATE STAGE IF NOT EXISTS CLIMA.STG_CLIMA").collect()   # copia de trabajo de los CSV
-    session.sql("""CREATE FILE FORMAT IF NOT EXISTS CLIMA.FF_CSV
-                   TYPE = CSV SKIP_HEADER = 1 FIELD_OPTIONALLY_ENCLOSED_BY = '"'""").collect()
+    session.sql(f"CREATE SCHEMA IF NOT EXISTS {esquema}").collect()
+    session.sql(f"CREATE STAGE IF NOT EXISTS {esquema}.STG_CLIMA").collect()
+    session.sql(f"""CREATE FILE FORMAT IF NOT EXISTS {esquema}.FF_CSV
+                    TYPE = CSV SKIP_HEADER = 1 FIELD_OPTIONALLY_ENCLOSED_BY = '"'""").collect()
 
     # Provincias y años disponibles en el repositorio (data/<provincia>/<año>.csv)
     ficheros = {}
-    for fila in session.sql(f"LS {origen}/").collect():
-        m = re.search(r"data/([^/]+)/(\d{4})\.csv$", fila["name"])
+    for r in session.sql(f"LS {origen}/").collect():
+        m = re.search(r"data/([^/]+)/(\d{4})\.csv$", str(_fila(r)["name"]))
         if m:
             ficheros.setdefault(m.group(1), []).append(int(m.group(2)))
 
     resumen = []
     for provincia in sorted(ficheros):
-        tabla = f"CLIMA.{provincia.upper()}"
+        tabla = f"{esquema}.{provincia.upper()}"
         session.sql(f"""
             CREATE TABLE IF NOT EXISTS {tabla} (
                 FECHA_HORA_UTC   TIMESTAMP_NTZ NOT NULL,
@@ -33,7 +56,7 @@ def main(session, repo: str) -> str:
         anios = sorted(a for a in ficheros[provincia] if ultimo is None or a >= ultimo.year)
         patron = r".*(" + "|".join(str(a) for a in anios) + r")[.]csv"
 
-        session.sql(f"""COPY FILES INTO @CLIMA.STG_CLIMA/data/{provincia}/
+        session.sql(f"""COPY FILES INTO {stage}/data/{provincia}/
                         FROM {origen}/{provincia}/ PATTERN = '{patron}'""").collect()
 
         filtro = f"WHERE f > '{ultimo}'::TIMESTAMP_NTZ" if ultimo is not None else ""
@@ -41,8 +64,8 @@ def main(session, repo: str) -> str:
             MERGE INTO {tabla} t USING (
                 SELECT f, temp, prec FROM (
                     SELECT TO_TIMESTAMP_NTZ($1) AS f, TRY_TO_DOUBLE($2) AS temp, TRY_TO_DOUBLE($3) AS prec
-                    FROM @CLIMA.STG_CLIMA/data/{provincia}/
-                         (FILE_FORMAT => 'CLIMA.FF_CSV', PATTERN => '{patron}'))
+                    FROM {stage}/data/{provincia}/
+                         (FILE_FORMAT => '{esquema}.FF_CSV', PATTERN => '{patron}'))
                 {filtro}
                 QUALIFY ROW_NUMBER() OVER (PARTITION BY f ORDER BY f) = 1) n
             ON t.FECHA_HORA_UTC = n.f
@@ -50,4 +73,4 @@ def main(session, repo: str) -> str:
             WHEN NOT MATCHED THEN INSERT VALUES (n.f, n.temp, n.prec)""").collect()
         resumen.append(f"{provincia}: {res[0][0]} filas nuevas")
 
-    return f"{len(resumen)} provincias procesadas\n" + "\n".join(resumen)
+    return f"{len(resumen)} provincias cargadas en {esquema}\n" + "\n".join(resumen)
