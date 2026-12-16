@@ -1,12 +1,14 @@
--- Crea en Snowflake el notebook CARGAR_CLIMA a partir de este repositorio y lo ejecuta (carga las tablas de CLIMA.CLIMA).
--- Uso: en el repositorio de Snowflake, pulsa Fetch y luego, en este archivo, ··· » Execute immediate.
+-- Crea el procedimiento CARGAR_CLIMA con el código Python del repositorio (snowflake_lectura.py) y lo ejecuta.
+-- Carga una tabla por provincia en CLIMA.CLIMA. Uso: pulsa Fetch en el repositorio y luego, en este archivo, ··· » Execute immediate.
 USE WAREHOUSE COMPUTE_WH;
 
-CREATE OR REPLACE NOTEBOOK CLIMA.PUBLIC.CARGAR_CLIMA
-  FROM '@CLIMA.PUBLIC.CLIMA/branches/main/snowflake/'
-  MAIN_FILE = 'cargar_clima.ipynb'
-  QUERY_WAREHOUSE = COMPUTE_WH;
+CREATE OR REPLACE PROCEDURE CLIMA.PUBLIC.CARGAR_CLIMA()
+  RETURNS STRING
+  LANGUAGE PYTHON
+  RUNTIME_VERSION = '3.11'
+  PACKAGES = ('snowflake-snowpark-python')
+  IMPORTS = ('@CLIMA.PUBLIC.CLIMA/branches/main/snowflake_lectura.py')
+  HANDLER = 'snowflake_lectura.main'
+  EXECUTE AS CALLER;
 
-ALTER NOTEBOOK CLIMA.PUBLIC.CARGAR_CLIMA ADD LIVE VERSION FROM LAST;
-
-EXECUTE NOTEBOOK CLIMA.PUBLIC.CARGAR_CLIMA();
+CALL CLIMA.PUBLIC.CARGAR_CLIMA();
